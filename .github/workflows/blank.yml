@@ -15,6 +15,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract zip if needed and locate Gradle root
+        run: |
+          if [ -z "$(find . -maxdepth 4 -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path '*/.*')" ]; then
+            ZIP_FILE="$(find . -maxdepth 2 -type f -iname '*.zip' | head -n 1)"
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Extracting $ZIP_FILE..."
+              if command -v unzip >/dev/null 2>&1; then
+                unzip -q -o "$ZIP_FILE"
+              else
+                python3 -m zipfile -e "$ZIP_FILE" .
+              fi
+            fi
+          fi
+
+          SETTINGS_FILE="$(find . -maxdepth 4 -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path '*/__MACOSX/*' | head -n 1)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Could not find settings.gradle.kts or settings.gradle!"
+            ls -la
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Using Gradle project directory: $PROJECT_DIR"
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -34,6 +59,7 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
 
       - name: Prepare debug keystore
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
@@ -55,11 +81,12 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Run unit tests and build Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --console=plain
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: ruqaa-keyboard-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
